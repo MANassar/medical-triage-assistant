@@ -1,0 +1,26 @@
+[
+  {
+    "id": 1,
+    "message": "Hello, I would like to book an appointment with Dr. Keller next week if possible. My name is Anna Schmidt."
+  },
+  {
+    "id": 2,
+    "message": "Hi, I was charged twice for my last visit and would like someone to check the invoice."
+  },
+  {
+    "id": 3,
+    "message": "Can you please renew my blood pressure prescription? I only have tablets left for two more days."
+  },
+  {
+    "id": 4,
+    "message": "My son has a fever and difficulty breathing. Please call me back at 015123456789."
+  },
+  {
+    "id": 5,
+    "message": "I need a referral for my orthopedic appointment next week."
+  },
+  {
+    "id": 6,
+    "message": "I received my lab results but do not understand whether I need to come in again."
+  }
+]
