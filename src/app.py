@@ -1,12 +1,45 @@
 import json
+import tempfile
+from pathlib import Path
+
 import streamlit as st
 
+from audio_utils import transcribe_audio_file
 from triage import triage_message
 
 SAMPLE_FILE_CANDIDATES = [
     "sample_messages.json",
     "../sample_messages.json",
 ]
+SUPPORTED_AUDIO_EXTENSIONS = {
+    ".flac",
+    ".m4a",
+    ".mp3",
+    ".mp4",
+    ".mpeg",
+    ".mpga",
+    ".ogg",
+    ".wav",
+    ".webm",
+}
+SUPPORTED_AUDIO_MIME_TYPES = {
+    "audio/flac",
+    "audio/m4a",
+    "audio/mp3",
+    "audio/mp4",
+    "audio/mpeg",
+    "audio/ogg",
+    "audio/wav",
+    "audio/webm",
+    "audio/x-m4a",
+    "audio/x-wav",
+    "video/mp4",
+}
+TRANSCRIPTION_LANGUAGE_OPTIONS = {
+    "Auto-detect": None,
+    "Arabic": "ar",
+    "English": "en",
+}
 
 
 def load_sample_messages():
@@ -21,6 +54,42 @@ def load_sample_messages():
 def load_selected_sample(sample_message: str):
     st.session_state["pending_message_input"] = sample_message
 
+
+def validate_uploaded_audio(uploaded_file) -> str | None:
+    if uploaded_file is None:
+        return "Please choose an audio file to upload."
+
+    suffix = Path(uploaded_file.name).suffix.lower()
+    if suffix not in SUPPORTED_AUDIO_EXTENSIONS:
+        return (
+            "Unsupported file type. Please upload one of: "
+            f"{', '.join(sorted(SUPPORTED_AUDIO_EXTENSIONS))}."
+        )
+
+    if uploaded_file.size == 0:
+        return "The uploaded file is empty."
+
+    if uploaded_file.type and uploaded_file.type not in SUPPORTED_AUDIO_MIME_TYPES:
+        return f"Uploaded file does not appear to be supported audio: {uploaded_file.type}"
+
+    return None
+
+
+def transcribe_uploaded_audio(uploaded_file, language: str | None = None) -> str:
+    suffix = Path(uploaded_file.name).suffix.lower()
+    temp_path: Path | None = None
+
+    try:
+        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as temp_file:
+            temp_file.write(uploaded_file.getbuffer())
+            temp_path = Path(temp_file.name)
+
+        return transcribe_audio_file(str(temp_path), language=language)
+    finally:
+        if temp_path and temp_path.exists():
+            temp_path.unlink()
+
+
 st.set_page_config(page_title="Medical Practice Inbox Triage Assistant", layout="wide")
 
 st.title("Medical Practice Inbox Triage Assistant")
@@ -34,6 +103,38 @@ if "message_input" not in st.session_state:
 
 if "pending_message_input" in st.session_state:
     st.session_state["message_input"] = st.session_state.pop("pending_message_input")
+
+st.subheader("Upload Audio")
+uploaded_audio = st.file_uploader(
+    "Upload a voicemail or audio message",
+    type=[extension.lstrip(".") for extension in sorted(SUPPORTED_AUDIO_EXTENSIONS)],
+)
+selected_language_label = st.selectbox(
+    "Transcription language",
+    options=list(TRANSCRIPTION_LANGUAGE_OPTIONS.keys()),
+    index=0,
+    help="Use Auto-detect to let OpenAI identify the spoken language automatically and keep the transcript in the original language.",
+)
+st.caption("If the recording is Arabic, the transcript should stay in Arabic rather than being translated.")
+
+if st.button("Transcribe audio"):
+    validation_error = validate_uploaded_audio(uploaded_audio)
+
+    if validation_error:
+        st.warning(validation_error)
+    else:
+        try:
+            with st.spinner("Transcribing audio..."):
+                transcript = transcribe_uploaded_audio(
+                    uploaded_audio,
+                    language=TRANSCRIPTION_LANGUAGE_OPTIONS[selected_language_label],
+                )
+
+            st.session_state["message_input"] = transcript
+            st.success("Audio transcribed successfully. The text area has been updated.")
+            st.rerun()
+        except Exception as e:
+            st.error(f"Transcription error: {e}")
 
 message = st.text_area(
     "Paste patient/practice message here",
