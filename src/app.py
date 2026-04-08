@@ -39,6 +39,7 @@ TRANSCRIPTION_LANGUAGE_OPTIONS = {
     "Auto-detect": None,
     "Arabic": "ar",
     "English": "en",
+    "German": "de",
 }
 
 
@@ -90,6 +91,14 @@ def transcribe_uploaded_audio(uploaded_file, language: str | None = None) -> str
             temp_path.unlink()
 
 
+def transcribe_audio_source(audio_source, language: str | None = None) -> str:
+    validation_error = validate_uploaded_audio(audio_source)
+    if validation_error:
+        raise ValueError(validation_error)
+
+    return transcribe_uploaded_audio(audio_source, language=language)
+
+
 st.set_page_config(page_title="Medical Practice Inbox Triage Assistant", layout="wide")
 
 st.title("Medical Practice Inbox Triage Assistant")
@@ -104,11 +113,18 @@ if "message_input" not in st.session_state:
 if "pending_message_input" in st.session_state:
     st.session_state["message_input"] = st.session_state.pop("pending_message_input")
 
-st.subheader("Upload Audio")
-uploaded_audio = st.file_uploader(
-    "Upload a voicemail or audio message",
-    type=[extension.lstrip(".") for extension in sorted(SUPPORTED_AUDIO_EXTENSIONS)],
-)
+st.subheader("Audio Input")
+upload_col, mic_col = st.columns(2)
+
+with upload_col:
+    uploaded_audio = st.file_uploader(
+        "Upload an audio file",
+        type=[extension.lstrip(".") for extension in sorted(SUPPORTED_AUDIO_EXTENSIONS)],
+    )
+
+with mic_col:
+    recorded_audio = st.audio_input("Record with microphone")
+
 selected_language_label = st.selectbox(
     "Transcription language",
     options=list(TRANSCRIPTION_LANGUAGE_OPTIONS.keys()),
@@ -117,24 +133,24 @@ selected_language_label = st.selectbox(
 )
 st.caption("If the recording is Arabic, the transcript should stay in Arabic rather than being translated.")
 
+audio_source = recorded_audio if recorded_audio is not None else uploaded_audio
+
 if st.button("Transcribe audio"):
-    validation_error = validate_uploaded_audio(uploaded_audio)
+    if recorded_audio is not None and uploaded_audio is not None:
+        st.info("Using the microphone recording for transcription because both audio inputs were provided.")
 
-    if validation_error:
-        st.warning(validation_error)
-    else:
-        try:
-            with st.spinner("Transcribing audio..."):
-                transcript = transcribe_uploaded_audio(
-                    uploaded_audio,
-                    language=TRANSCRIPTION_LANGUAGE_OPTIONS[selected_language_label],
-                )
+    try:
+        with st.spinner("Transcribing audio..."):
+            transcript = transcribe_audio_source(
+                audio_source,
+                language=TRANSCRIPTION_LANGUAGE_OPTIONS[selected_language_label],
+            )
 
-            st.session_state["message_input"] = transcript
-            st.success("Audio transcribed successfully. The text area has been updated.")
-            st.rerun()
-        except Exception as e:
-            st.error(f"Transcription error: {e}")
+        st.session_state["message_input"] = transcript
+        st.success("Audio transcribed successfully. The text area has been updated.")
+        st.rerun()
+    except Exception as e:
+        st.error(f"Transcription error: {e}")
 
 message = st.text_area(
     "Paste patient/practice message here",
@@ -149,9 +165,6 @@ if st.button("Run triage"):
         try:
             with st.spinner("Analyzing message..."):
                 result = triage_message(st.session_state["message_input"])
-
-            st.subheader("Triage Result")
-            st.json(result.model_dump())
 
             st.subheader("Readable View")
             col1, col2 = st.columns(2)
@@ -170,6 +183,9 @@ if st.button("Run triage"):
             st.write("**Requested Action:**", result.requested_action)
             st.write("**Summary for Staff:**", result.summary_for_staff)
             st.write("**Draft Reply:**", result.draft_reply)
+            
+            st.subheader("Triage Result")
+            st.json(result.model_dump())
 
         except Exception as e:
             st.error(f"Error: {e}")
