@@ -1,131 +1,128 @@
 # Medical Practice Inbox Triage Assistant
 
-A small Streamlit prototype that helps medical practice staff triage inbound administrative messages with the OpenAI API.
+A Streamlit prototype for helping medical-practice staff organize incoming patient and administrative messages. It can transcribe a recorded or uploaded audio message, classify the resulting text, extract key details, and produce a structured triage result and draft administrative reply.
 
-The app is designed to:
-- classify incoming messages
-- estimate urgency
-- extract useful details like patient name and callback number
-- summarize the request for staff
-- draft a polite administrative reply
-- flag cases that should receive human review
+> **Safety notice:** This is workflow-support software, not a clinical decision-making tool. It does not diagnose, provide medical advice, or replace staff or clinician judgment. High-risk, unclear, medication-related, legal, billing, insurance, or urgent-symptom messages must be reviewed by a qualified human before action.
 
-This tool is for workflow support only. It does not diagnose, provide medical advice, or replace clinical judgment.
+## What it does
 
-## Features
+- Accepts pasted text, uploaded audio, or a microphone recording.
+- Transcribes supported audio with the OpenAI transcription API, preserving the spoken language.
+- Supports automatic language detection or an explicit Arabic, English, or German transcription language.
+- Classifies messages into administrative categories and assigns low, medium, or high urgency.
+- Extracts a patient name and callback number when present.
+- Summarizes the requested action for staff and drafts a polite administrative reply.
+- Flags results that need human review, including low-confidence results.
+- Includes sample messages and a no-API mock mode for local UI testing.
 
-- Streamlit UI for pasting and triaging inbound messages
-- Structured AI output using a Pydantic schema
-- Built-in sample messages for quick testing
-- Mock mode for local development without API calls
-- Safety-oriented prompt rules for urgent symptoms and review escalation
-
-## Tech Stack
-
-- Python
-- Streamlit
-- OpenAI Python SDK
-- Pydantic
-- python-dotenv
-
-## Project Structure
+## How it works
 
 ```text
-medical-triage-assistant/
-├── src/
-│   ├── app.py
-│   ├── prompts.py
-│   ├── schemas.py
-│   └── triage.py
-├── sample_messages.json
-├── requirements.txt
-└── README.md
+Typed message ───────────────────────────────────┐
+                                                  ├─> structured triage ─> staff-facing result
+Audio upload or microphone recording ─> transcript┘
 ```
+
+1. Staff supply a message as text or audio.
+2. For audio, the app sends a temporary local copy to OpenAI's transcription API.
+3. The message is sent to the OpenAI Responses API with safety-focused triage instructions.
+4. The response is parsed into the `TriageResult` Pydantic model and shown in both readable and JSON forms.
+
+## Requirements
+
+- Python 3.10 or newer
+- An OpenAI API key (unless using mock mode)
 
 ## Setup
 
-1. Clone the repository:
-
 ```bash
-git clone <your-repo-url>
+git clone <your-repository-url>
 cd medical-triage-assistant
-```
-
-2. Create and activate a virtual environment:
-
-```bash
 python3 -m venv .venv
 source .venv/bin/activate
-```
-
-3. Install dependencies:
-
-```bash
 pip install -r requirements.txt
 ```
 
-4. Create a `.env` file in the project root:
+Create a `.env` file in the repository root:
 
 ```env
 OPENAI_API_KEY=your_api_key_here
 OPENAI_MODEL=gpt-4.1-mini
+OPENAI_TRANSCRIPTION_MODEL=gpt-4o-mini-transcribe
 MOCK_MODE=false
 ```
 
-## Running The App
-
-From the project root:
+Run the app from the repository root:
 
 ```bash
 streamlit run src/app.py
 ```
 
-Then open the local Streamlit URL shown in your terminal.
+Streamlit will print the local URL to open in a browser.
 
-## Environment Variables
+### Mock mode
 
-- `OPENAI_API_KEY`: Required unless `MOCK_MODE=true`
-- `OPENAI_MODEL`: Optional, defaults to `gpt-4.1-mini`
-- `MOCK_MODE`: Optional, set to `true` to return a local mock triage result without calling the API
+For a UI-only run that does not call the Responses API, set:
 
-## How It Works
+```env
+MOCK_MODE=true
+```
 
-1. A staff member pastes a patient or practice message into the Streamlit app.
-2. The app sends the message to the triage logic in `src/triage.py`.
-3. The OpenAI Responses API returns structured output mapped to the `TriageResult` schema.
-4. The UI displays both raw JSON and a readable summary for staff.
+Mock mode applies to message triage. Audio transcription still requires `OPENAI_API_KEY`, because transcription is performed through the OpenAI API.
 
-## Output Schema
+## Configuration
 
-The app returns:
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `OPENAI_API_KEY` | — | Required for live triage and audio transcription. |
+| `OPENAI_MODEL` | `gpt-4.1-mini` | Model used for structured message triage. |
+| `OPENAI_TRANSCRIPTION_MODEL` | `gpt-4o-mini-transcribe` | Model used to transcribe audio. |
+| `MOCK_MODE` | `false` | Set to `true` to return a local, fixed triage result. |
 
-- `category`
-- `urgency`
-- `patient_name`
-- `callback_number`
-- `requested_action`
-- `summary_for_staff`
+## Audio input
+
+The UI accepts microphone recordings and uploads with these extensions:
+
+`flac`, `m4a`, `mp3`, `mp4`, `mpeg`, `mpga`, `ogg`, `wav`, and `webm`.
+
+When both an upload and recording are present, the microphone recording takes precedence. The temporary file created for an uploaded audio transcription is removed after the request completes.
+
+## Triage result
+
+Each result conforms to `TriageResult` and includes:
+
+- `category`: `appointment`, `billing`, `prescription`, `referral`, `admin_document`, `symptoms_urgent`, `lab_results`, or `other`
+- `urgency`: `low`, `medium`, or `high`
+- `patient_name` and `callback_number`, when detected
+- `requested_action` and `summary_for_staff`
 - `draft_reply`
 - `confidence`
-- `human_review_required`
-- `review_reason`
+- `human_review_required` and `review_reason`
 
-## Sample Use Cases
+The interface also requires a visible review indication when confidence is below `0.75`.
 
-- Appointment booking requests
-- Billing questions
-- Prescription renewal requests
-- Referral requests
-- Lab result follow-ups
-- Urgent symptom messages that need escalation
+## Project structure
 
-## Notes
+```text
+medical-triage-assistant/
+├── src/
+│   ├── app.py          # Streamlit interface and audio-input handling
+│   ├── audio_utils.py  # OpenAI transcription helper
+│   ├── prompts.py      # Triage safety and classification instructions
+│   ├── schemas.py      # Pydantic response schema
+│   └── triage.py       # Responses API and mock-mode integration
+├── sample_messages.json
+├── requirements.txt
+└── README.md
+```
 
-- Messages involving urgent symptoms should always be reviewed by a human.
-- Medication or dosage-change requests should be flagged for review.
-- Low-confidence outputs should not be actioned without staff review.
-- This repository is currently a prototype and may need additional guardrails before production use.
+## Operational considerations
+
+- Do not treat generated category, urgency, extracted details, or replies as authoritative medical or administrative decisions.
+- Confirm patient identity and contact details through approved practice procedures.
+- Review urgent symptoms, prescription or dosage changes, ambiguity, and low-confidence results before taking action.
+- Assess privacy, retention, access-control, audit, consent, and regulatory requirements before using real patient data in a production setting.
 
 ## License
 
-Add your preferred license here.
+No license has been specified for this repository.
